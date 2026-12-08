@@ -2,23 +2,10 @@
 
 This is a Python Azure Functions app for `go.sujeeth.org`. It serves public redirects, a small Entra-backed administration site, Power Automate creation, and CSV import/export. Nothing in this folder deploys or changes Azure, DNS, GitHub, or Rebrandly by itself.
 
-## Platform architecture
+## Documentation
 
-The Sujeeth Foundation helps college students network into their first job through Career Circles, a six-week mentorship program. Students, mentors and partners use two front ends, the static site at sujeeth.org and a Power Pages portal, both on one Dataverse environment. Azure Function apps add chat, knowledge search, payments, short links and texting. The Dataverse side (Base Camp, circles, book requests, surveys, credentials, the Career Ascent course) ships as Dataverse solutions and has no repo.
-
-| Repo (README) | Role |
-|---|---|
-| [`sujeethfoundation.github.io`](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/README.md) | Website at sujeeth.org, wiki, Discussions, course player and Power Pages CSS |
-| [`chat`](https://github.com/SujeethFoundation/chat/blob/main/README.md) | Chat API behind the site's assistant widget |
-| [`mcp`](https://github.com/SujeethFoundation/mcp/blob/main/README.md) | MCP server (Career Compass) that AI assistants use to search Foundation knowledge |
-| [`ontology`](https://github.com/SujeethFoundation/ontology/blob/main/README.md) | Concept graph and governance: concepts, approved domains, Feelings API |
-| [`websearch`](https://github.com/SujeethFoundation/websearch/blob/main/README.md) | Crawler and hybrid search over ontology-approved websites |
-| [`wikisearch`](https://github.com/SujeethFoundation/wikisearch/blob/main/README.md) | Keyword search over the GitHub wiki |
-| [`payments`](https://github.com/SujeethFoundation/payments/blob/main/README.md) | PayPal checkout and webhook for online courses |
-| [`shortener`](https://github.com/SujeethFoundation/shortener/blob/main/README.md) | Link shortener for go.sujeeth.org |
-| [`acs-sms-bot`](https://github.com/SujeethFoundation/acs-sms-bot/blob/main/readme.md) | Texting through Azure Communication Services |
-
-Architecture docs, in the website repo's `architecture/` folder: [platform architecture](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/architecture/platform-architecture.md) (repos, Azure apps, how they connect), [data model and portal](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/architecture/platform-data-model-and-portal.md) (Dataverse tables, solutions, Power Pages) and [business architecture](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/architecture/business-architecture.md) (vision, assumptions, tests). This block is the same in every repo's README; the canonical copy is in the platform architecture doc.
+This repo follows the [Sujeeth Foundation documentation standard](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/docs/github.md).
+The platform map is in the [platform architecture doc](https://github.com/SujeethFoundation/sujeethfoundation.github.io/blob/main/docs/platform-architecture.md).
 
 **This repo:** serves `go.sujeeth.org`. Power Automate creates links through `POST /api/shorten`; people manage them through the Entra-protected admin page.
 
@@ -71,8 +58,41 @@ Send it as JSON with `x-functions-key`. `alias` is optional. A `201` response re
 
 ## Migration
 
-Use [migration/MIGRATION-REPORT.md](migration/MIGRATION-REPORT.md) and the CSV template. The importer preserves aliases and maps `historicalClickCount` separately from `clickCount`, which begins at zero in Azure. It reports conflicting aliases and invalid rows without overwriting existing links.
+Use the CSV template in `migration/rebrandly-import-template.csv`. There is no migration report in this repo yet. The importer preserves aliases and maps `historicalClickCount` separately from `clickCount`, which begins at zero in Azure. It reports conflicting aliases and invalid rows without overwriting existing links.
 
 Sign in at `/manage`, choose the prepared UTF-8 CSV under **Import links**, and select **Import links**. The page lists skipped rows and their reasons. Import happens row by row; if a request is interrupted, check the list and retry the same file. Existing aliases are skipped.
 
 The current migration data is empty because the open Chrome window did not contain Rebrandly. Export Rebrandly links as CSV and import only after the row-by-row verification steps in the report.
+
+## Settings
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `ALLOWED_TENANT_ID` | none | Required. The Entra directory tenant ID. A missing value denies management access |
+| `ADMIN_OBJECT_IDS` | none | Comma-separated Entra object IDs allowed to administer links |
+| `ADMIN_APP_ROLES` | `UrlShortener.Admin` | Comma-separated application roles allowed to administer links |
+| `SHORTLINKS_TABLE_NAME` | `ShortLinks` | Table that holds the links |
+| `TABLES_ACCOUNT_URL` | none | Storage account URL. When set, the app uses its managed identity instead of an account key |
+| `SHORTLINK_BASE_URL` | none | Base of the short URLs it returns, for example `https://go.sujeeth.org` |
+
+`local.settings.example.json` lists them with placeholder values.
+
+## Tests
+
+```bash
+pip install -r requirements.txt pytest
+pytest
+```
+
+The tests cover the identity policy and the link service and need no Azure resources.
+
+## Seams
+
+Every connection this repo has with another part of the platform. The standard keeps the cross-repo table.
+
+| Direction | Other side | How | Contract lives in |
+|---|---|---|---|
+| Called by | Power Automate | `POST /api/shorten`, function key; `connector/openapi.json` for a custom connector | What is protected; Power Automate request |
+| Called by | Anyone with a short link | `GET /{code}` returns a 302 | What is protected |
+| Called by | Foundation staff | `/manage` and `/api/links`, Entra admin | Directory access |
+| Calls | Azure Table Storage | Table `SHORTLINKS_TABLE_NAME`; the code is the `RowKey` | Settings |
